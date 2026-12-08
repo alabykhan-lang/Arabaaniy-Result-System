@@ -2,9 +2,10 @@
    The portal is one HTML file, so keeping it (and the images it uses) on the phone
    is enough for the app to open with no network. Data comes from the roster cache
    and the mark outbox in the page itself. */
-var CACHE = 'arq-shell-v3';
+var CACHE = 'arq-shell-v4';
 var SHELL = ['./portal_core.html', './school-logo.png', './proprietor-signature.png',
-             './signature-placeholder.png', './manifest.webmanifest'];
+             './signature-placeholder.png', './manifest.webmanifest',
+             './vendor/html2canvas.min.js', './vendor/jspdf.umd.min.js'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(

@@ -46,6 +46,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.URLUtil;
 
 import java.io.File;
 
@@ -59,6 +60,7 @@ public class MainActivity extends Activity {
     private Uri pendingCameraUri;
     private Intent pendingPickIntent;
     private File pendingCameraFile;
+    private NativeFilesBridge nativeFiles;
     private boolean printInProgress = false;
     private boolean reportCardPrintInProgress = false;
     // Splash shown over the WebView until the page has painted its first frame.
@@ -125,6 +127,8 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
         webView.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
         webView.addJavascriptInterface(new SplashBridge(), "AndroidSplash");
+        nativeFiles = new NativeFilesBridge(this, webView);
+        webView.addJavascriptInterface(nativeFiles, "NativeFiles");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -209,7 +213,9 @@ public class MainActivity extends Activity {
                 request.addRequestHeader("User-Agent", userAgent);
                 request.addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url));
                 request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "school-result-download");
+                String filename = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                request.setTitle(filename);
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
                 DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
                 manager.enqueue(request);
             }
@@ -236,6 +242,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (nativeFiles != null && nativeFiles.onActivityResult(requestCode, resultCode, data)) return;
         if (requestCode == FILE_PICKER_REQUEST && fileUploadCallback != null) {
             if (resultCode != RESULT_OK && pendingPickIntent != null) {
                 // The camera gave nothing back. Rather than leaving the user stuck, open the
@@ -317,6 +324,7 @@ public class MainActivity extends Activity {
 
         PrintManager printManager = (PrintManager) getSystemService(Context.PRINT_SERVICE);
         String jobName = getString(R.string.app_name) + (reportCard ? " Report Card" : " Print");
+        if (reportCard && webView.getTitle() != null && !webView.getTitle().isEmpty()) jobName = webView.getTitle();
         final PrintDocumentAdapter originalAdapter = webView.createPrintDocumentAdapter(jobName);
 
         PrintDocumentAdapter adapter = new PrintDocumentAdapter() {

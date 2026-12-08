@@ -5,3 +5,4 @@ android-app/build/
 local.properties
 *.log
 .env*
+.build-tools/

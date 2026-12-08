@@ -30,6 +30,8 @@ document.addEventListener('DOMContentLoaded',function(){
 </script>
 <title>Arrabaaniy Standard School</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Dancing+Script:wght@700&display=swap" rel="stylesheet"/>
+<script src="./vendor/html2canvas.min.js"></script>
+<script src="./vendor/jspdf.umd.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -2125,6 +2127,8 @@ body.result-context-read-only .results-history-readable{display:flex}
       </div>
       <button class="btn btn-gold btn-sm" onclick="refreshCard()">&#8635; Refresh Data</button>
       <button class="btn btn-primary btn-sm report-card-print-only" onclick="printCard()">Print Card</button>
+      <button class="btn btn-outline btn-sm report-card-print-only" onclick="downloadSelectedReportCard()">Download Card PDF</button>
+      <button class="btn btn-outline btn-sm report-card-print-only" id="rc-download-all" onclick="printAll({download:true})">Download Class PDF</button>
       <button class="btn btn-outline btn-sm report-card-print-only" onclick="printAll()">Print All</button>
     </div>
 
@@ -5981,7 +5985,13 @@ function printReportCardDocument(){
     sessionStorage.setItem('wts_term',TERM||'');
     sessionStorage.setItem('wts_session',getActiveSession()||'');
   }catch(e){}
+  setReportCardPrintTitle();
   window.print();
+}
+var REPORT_CARD_ORIGINAL_TITLE=null;
+function setReportCardPrintTitle(){
+  if(REPORT_CARD_ORIGINAL_TITLE===null)REPORT_CARD_ORIGINAL_TITLE=document.title;
+  document.title=reportCardFileName().replace(/\.pdf$/i,'');
 }
 function printCard(){
   if(!hasResultPermission('report_cards.generate')){showToast('Report-card printing is available to school administrators only.','error');return;}
@@ -5995,22 +6005,15 @@ function printCard(){
     }
   }
   if(!sid){showToast('Please select a student first.','error');return;}
-  var wrap=document.getElementById('rc-wrap');
-  var card=wrap?wrap.querySelector('.report-card'):null;
-  if(!card){
-    showLoad('Preparing report card...');
-    renderCard().then(function(){
-      hideLoad();
-      fitReportCardsToOnePage();
-      printReportCardDocument();
-    }).catch(function(e){
-      hideLoad();
-      showToast('Could not load student report card','error');
-    });
-    return;
-  }
-  fitReportCardsToOnePage();
-  printReportCardDocument();
+  // A preceding class download leaves all cards in the preview. Rebuild the
+  // selected pupil so Print Card always prints one card.
+  return renderCard().then(function(ready){
+    if(!ready)return;
+    fitReportCardsToOnePage();
+    printReportCardDocument();
+  }).catch(function(){
+    hideLoad();showToast('Could not load student report card','error');
+  });
 }
 function renderBroadsheet(){
   var students=DB_STUDENTS[CLS]||[];
@@ -6288,8 +6291,13 @@ function resetReportCardPrintFit(){
   });
 }
 window.addEventListener('beforeprint',fitReportCardsToOnePage);
+window.addEventListener('beforeprint',function(){
+  var page=document.getElementById('page-card');
+  if(page&&page.classList.contains('active'))setReportCardPrintTitle();
+});
 window.addEventListener('afterprint',function(){
   resetReportCardPrintFit();
+  if(REPORT_CARD_ORIGINAL_TITLE!==null){document.title=REPORT_CARD_ORIGINAL_TITLE;REPORT_CARD_ORIGINAL_TITLE=null;}
   try{sessionStorage.removeItem('wts_print_return_page');}catch(e){}
 });
 
@@ -6385,10 +6393,17 @@ function renderCard(){
   });
   return request;
 }
+var REPORT_CARD_DOWNLOAD_BUSY=false;
 function printAll(opts){
   if(!hasResultPermission('report_cards.generate')){showToast('Report-card printing is available to school administrators only.','error');return;}
   var students=DB_STUDENTS[CLS]||[];
   if(!students.length){showToast('No students to print','error');return;}
+  if(REPORT_CARD_DOWNLOAD_BUSY)return;
+  if(opts&&opts.download){
+    if(!canDownloadReportCardPdf())return;
+    REPORT_CARD_DOWNLOAD_BUSY=true;
+  }
+  var cardClass=CLS;
   var cardTerm=TERM;
   var session=getActiveSession();
   var rct=document.getElementById('rc-term');if(rct)rct.value=cardTerm;
@@ -6396,7 +6411,7 @@ function printAll(opts){
   var wrap=document.getElementById('rc-wrap');
   showLoad('Loading all cards for '+cardTerm+'...');
   // Fetch all data for this class+term in bulk
-  readOnlyOrAction('report_cards.generate',{
+  return readOnlyOrAction('report_cards.generate',{
     class_key:dbClassKey(CLS),term:cardTerm,academic_session:session
   }).then(function(){return Promise.all([
     dbGet('scores?class_key=eq.'+encodeURIComponent(dbClassKey(CLS))+'&term=eq.'+encodeURIComponent(cardTerm)),
@@ -6405,6 +6420,7 @@ function printAll(opts){
     dbGet('remarks?class_key=eq.'+encodeURIComponent(dbClassKey(CLS))+'&term=eq.'+encodeURIComponent(cardTerm)),
     dbGet('published_subjects?class_key=eq.'+encodeURIComponent(dbClassKey(CLS))+'&term=eq.'+encodeURIComponent(cardTerm))
   ]);}).then(function(res){
+    if(CLS!==cardClass||TERM!==cardTerm||getActiveSession()!==session)throw new Error('The selected class or term changed. Please try again.');
     // Build pubSet. A sample lists every subject of the class, published or not.
     var pubSet={};
     if(opts&&opts.sample){subjects().forEach(function(_,i){pubSet[i]=true;});}
@@ -6434,10 +6450,81 @@ function printAll(opts){
         opts
       );
     }).join('');
+    if(opts&&opts.download)return downloadReportCardsPdf();
     setTimeout(function(){fitReportCardsToOnePage();printReportCardDocument();},400);
   }).catch(function(e){
     hideLoad();showToast('Failed to load cards','error');
-    console.error('printAll error:',e);
+  }).finally(function(){REPORT_CARD_DOWNLOAD_BUSY=false;});
+}
+
+function reportCardFileName(){
+  var classLabel=(DEPTS[CLS]&&DEPTS[CLS].label)||CLS||'Class';
+  var term=TERM||'Term';
+  term=term.replace(/^1st\b/i,'First').replace(/^2nd\b/i,'Second').replace(/^3rd\b/i,'Third');
+  return (classLabel+' '+term+' Report Card').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim()+'.pdf';
+}
+function canDownloadReportCardPdf(){
+  if(window.AndroidPrint&&!(window.NativeFiles&&window.NativeFiles.saveBase64)){
+    showToast('Update the school app from Settings to download PDFs directly.','error');return false;
+  }
+  if(!window.html2canvas||!window.jspdf||!window.jspdf.jsPDF){showToast('Reload the page and try the download again.','error');return false;}
+  return true;
+}
+function downloadSelectedReportCard(){
+  if(REPORT_CARD_DOWNLOAD_BUSY||!canDownloadReportCardPdf())return;
+  if(!hasResultPermission('report_cards.generate')){showToast('Report-card access required.','error');return;}
+  REPORT_CARD_DOWNLOAD_BUSY=true;
+  return renderCard().then(function(ready){if(ready)return downloadReportCardsPdf();})
+    .catch(function(){showToast('Could not load the report card.','error');})
+    .finally(function(){REPORT_CARD_DOWNLOAD_BUSY=false;});
+}
+function downloadReportCardsPdf(){
+  var button=document.getElementById('rc-download-all');
+  var cards=Array.prototype.slice.call(document.querySelectorAll('#rc-wrap > .report-card'));
+  if(!cards.length){showToast('No report cards are ready to download.','error');return;}
+  if(!canDownloadReportCardPdf())return;
+  var filename=reportCardFileName();
+  if(button){button.disabled=true;button.textContent='Preparing PDF…';}
+  // Render fixed-width copies one at a time. Phone screen width and print zoom
+  // must not shrink the PDF or cut off a card; the visible cards stay untouched.
+  var stage=document.createElement('div');
+  stage.style.cssText='position:absolute;left:-10000px;top:0;width:800px;background:white;';
+  var copies=cards.map(function(card){var copy=card.cloneNode(true);copy.style.zoom='1';copy.style.width='800px';copy.style.maxWidth='800px';copy.style.minHeight='0';copy.style.margin='0';copy.style.boxShadow='none';return copy;});
+  document.body.appendChild(stage);
+  var pdf=null;
+  var work=document.fonts?document.fonts.ready:Promise.resolve();
+  copies.forEach(function(card,index){
+    work=work.then(function(){
+      showLoad('Preparing report card '+(index+1)+' of '+cards.length+'…');
+      stage.replaceChildren(card);
+      return Promise.all(Array.prototype.map.call(card.querySelectorAll('img'),function(img){return img.decode?img.decode():Promise.resolve();}));
+    }).then(function(){
+      return window.html2canvas(card,{scale:2,useCORS:true,backgroundColor:'#ffffff',logging:false,windowWidth:1280,scrollX:0,scrollY:0}).then(function(canvas){
+        var image=canvas.toDataURL('image/jpeg',0.92);
+        if(!pdf)pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
+        else pdf.addPage('a4','portrait');
+        var pageWidth=pdf.internal.pageSize.getWidth();
+        var pageHeight=pdf.internal.pageSize.getHeight();
+        var ratio=Math.min((pageWidth-16)/canvas.width,(pageHeight-16)/canvas.height);
+        var width=canvas.width*ratio,height=canvas.height*ratio;
+        pdf.addImage(image,'JPEG',(pageWidth-width)/2,8,width,height,undefined,'FAST');
+        canvas.width=canvas.height=1;
+      });
+    });
+  });
+  return work.then(function(){
+    pdf.setProperties({title:filename.replace(/\.pdf$/i,'')});
+    if(window.NativeFiles&&window.NativeFiles.saveBase64){
+      saveFileOnAndroid(pdf.output('blob'),filename);
+    }else{
+      pdf.save(filename);
+      showToast('PDF download started.');
+    }
+  }).catch(function(error){
+    showToast('Could not make the PDF. Try Print All instead.','error');
+  }).finally(function(){
+    stage.remove();hideLoad();
+    if(button){button.disabled=false;button.textContent='Download Class PDF';}
   });
 }
 

@@ -1,0 +1,6 @@
+.build-tools/
+.gradle/
+build/
+android-app/
+tests/
+.env*
