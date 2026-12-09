@@ -2033,6 +2033,11 @@ body.result-context-read-only .results-history-readable{display:flex}
 
   <!-- SCORES -->
   <div class="page" id="page-scores">
+    <div class="no-print" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+      <button class="btn btn-primary btn-sm" id="publish-all-btn" onclick="setAllSubjectsPublished(true)">Publish All</button>
+      <button class="btn btn-outline btn-sm" id="unpublish-all-btn" onclick="setAllSubjectsPublished(false)">Unpublish All</button>
+      <span id="bulk-publish-status" role="status" aria-live="polite" style="font-size:.78rem;color:var(--gray)">Applies to every subject in this class and term.</span>
+    </div>
     <div id="scores-grid-view">
       <p class="sec-title" id="score-grid-heading">Select a Subject to Enter Scores</p>
       <div class="subj-grid" id="subj-cards"></div>
@@ -5490,6 +5495,7 @@ function closeModal(id){if((id==='modal-ocr'||id==='modal-bulk-students')&&AI_PE
 // SCORE ENTRY - SUBJECT CENTRIC
 // ============================================================
 function renderScoreGrid(){
+  updateBulkPublishButtons();
   var students=DB_STUDENTS[CLS]||[];
   var subjs=subjects();
   var el=document.getElementById('subj-cards');
@@ -5598,6 +5604,7 @@ function scoreSaveMessage(error){
 function queueScoreSave(studentId,subjectIdx){
   var key=scoreDraftKey(studentId,subjectIdx);
   clearTimeout(SCORE_SAVE_TIMERS[key]);
+  if(BULK_PUBLISH_BUSY)return;
   SCORE_SAVE_TIMERS[key]=setTimeout(function(){
     var version=SCORE_SAVE_VERSIONS[key]||0;
     var score=scoreDraft(studentId,subjectIdx);
@@ -5627,6 +5634,7 @@ function queueScoreSave(studentId,subjectIdx){
   },1500);
 }
 function openSheet(idx){
+  updateBulkPublishButtons();
   var students=DB_STUDENTS[CLS]||[];
   var subjs=subjects();
   currentSheetIdx=idx;
@@ -5728,6 +5736,7 @@ function closeSheet(){
   renderScoreGrid();
 }
 
+var SCORE_SAVE_REQUESTS=[];
 function dbUpsertScore(studentId,subjectIdx,ca1,ca2,ca3,exam){
   // Convert empty strings to null; never send NaN or a browser-only value.
   function n(v){
@@ -5738,7 +5747,7 @@ function dbUpsertScore(studentId,subjectIdx,ca1,ca2,ca3,exam){
   var d={ca1:n(ca1),ca2:n(ca2),ca3:n(ca3),exam:n(exam)};
   var ck=dbClassKey(CLS);
   if(isCentralAuth()){
-    return resultDataRequest('scores.enter',{
+    var request=resultDataRequest('scores.enter',{
       student_id:studentId,
       class_key:ck,
       subject_index:subjectIdx,
@@ -5746,8 +5755,88 @@ function dbUpsertScore(studentId,subjectIdx,ca1,ca2,ca3,exam){
       academic_session:getActiveSession(),
       ca1:d.ca1,ca2:d.ca2,ca3:d.ca3,exam:d.exam
     });
+    SCORE_SAVE_REQUESTS.push(request);
+    function finished(){var i=SCORE_SAVE_REQUESTS.indexOf(request);if(i>=0)SCORE_SAVE_REQUESTS.splice(i,1);}
+    request.then(finished,finished);
+    return request;
   }
   return Promise.reject({code:'RESULT_CENTRAL_SESSION_REQUIRED'});
+}
+
+var BULK_PUBLISH_BUSY=false;
+function updateBulkPublishButtons(){
+  var disabled=BULK_PUBLISH_BUSY||CONTEXT_READ_ONLY||!isCentralAuth()||!((DB_STUDENTS[CLS]||[]).length)||!subjects().length;
+  ['publish-all-btn','unpublish-all-btn'].forEach(function(id){var button=document.getElementById(id);if(button)button.disabled=disabled;});
+  var status=document.getElementById('bulk-publish-status');
+  var context=[CLS,TERM,getActiveSession()].join('|');
+  if(status&&!BULK_PUBLISH_BUSY&&status.getAttribute('data-context')!==context){
+    status.setAttribute('data-context',context);
+    status.textContent='Applies to every subject in this class and term.';
+  }
+}
+async function setAllSubjectsPublished(published){
+  if(BULK_PUBLISH_BUSY)return;
+  if(CONTEXT_READ_ONLY){showToast('This class and term are read-only.','error');return;}
+  if(!isCentralAuth()){showToast('Sign in to change publication.','error');return;}
+  if(!(DB_STUDENTS[CLS]||[]).length||!subjects().length){showToast('Select a class with students and subjects first.','error');return;}
+  var classKey=CLS,term=TERM,session=getActiveSession(),key=dbClassKey(CLS),count=subjects().length;
+  var status=document.getElementById('bulk-publish-status');
+  var label=((DEPTS[classKey]||{}).label||classKey)+' · '+term+' · '+session;
+  function sameContext(){return CLS===classKey&&TERM===term&&getActiveSession()===session;}
+  function pending(){return outboxRows().filter(function(r){return r.class_key===key&&r.term===term&&r.session===session;});}
+  async function readPublication(){
+    var rows=await dbGet('published_subjects?class_key=eq.'+encodeURIComponent(key)+'&term=eq.'+encodeURIComponent(term));
+    if(!sameContext())throw new Error('The selected class or term changed. Please try again.');
+    Object.keys(PUB_CACHE).forEach(function(k){if(k.indexOf(classKey+'|'+term+'|')===0)delete PUB_CACHE[k];});
+    var map={};
+    (rows||[]).forEach(function(row){if(row.published!==false){map[row.subject_index]=true;PUB_CACHE[pubKey(classKey,term,row.subject_index)]=true;}});
+    return map;
+  }
+  BULK_PUBLISH_BUSY=true;updateBulkPublishButtons();
+  var attempted=false;
+  try{
+    showLoad(published?'Saving pending marks before publishing…':'Unpublishing subjects…');
+    if(published){
+      // Stop delayed saves and finish all writes already in flight before
+      // publication can lock a teacher's marks. Failed saves remain on the phone.
+      Object.keys(SCORE_SAVE_TIMERS).forEach(function(k){clearTimeout(SCORE_SAVE_TIMERS[k]);});
+      await Promise.allSettled(SCORE_SAVE_REQUESTS.slice());
+      var until=Date.now()+45000;
+      while(OUTBOX_BUSY&&Date.now()<until)await new Promise(function(resolve){setTimeout(resolve,100);});
+      if(OUTBOX_BUSY)throw new Error('Marks are still saving. Try again when saving finishes.');
+      if(!sameContext())throw new Error('The selected class or term changed. Please try again.');
+      await flushOutbox();
+      if(pending().length)throw new Error('Some marks are still held on this phone. Connect and save them before publishing.');
+    }
+    var current=await readPublication();
+    for(var i=0;i<count;i++){
+      if(!sameContext())throw new Error('The selected class or term changed. Please try again.');
+      if(!!current[i]===published)continue;
+      showLoad((published?'Publishing':'Unpublishing')+' subject '+(i+1)+' of '+count+'…');
+      attempted=true;
+      await resultDataRequest('results.publish',{class_key:key,term:term,academic_session:session,subject_index:i,published:published});
+    }
+    var verified=await readPublication();
+    var matched=0;
+    for(var j=0;j<count;j++)if(!!verified[j]===published)matched++;
+    if(matched!==count)throw new Error('Some subjects did not update. Check their badges and try again.');
+    if(published)freezeAssessmentScheme(term);
+    status.textContent='All '+count+' subjects '+(published?'published':'unpublished')+' · '+label;
+    showToast(published?'All subjects are now on report cards and broadsheets.':'All subjects removed from report cards and broadsheets.');
+  }catch(error){
+    var detail=error&&error.message||'The change could not be completed. Check your connection and try again.';
+    status.textContent=(attempted?'Not all subjects changed. ':'No subjects changed. ')+detail;
+    if(attempted&&sameContext()){
+      try{await readPublication();}catch(readError){status.textContent+=' Publication could not be checked; refresh before trying again.';}
+    }
+    showToast('Publication was not completed. See the message above the subjects.','error');
+  }finally{
+    BULK_PUBLISH_BUSY=false;hideLoad();updateBulkPublishButtons();
+    if(sameContext()){
+      if(document.getElementById('scores-sheet-view').style.display!=='none'&&currentSheetIdx>=0)openSheet(currentSheetIdx);
+      else renderScoreGrid();
+    }
+  }
 }
 function saveDraft(){
   var idx=currentSheetIdx;
