@@ -484,7 +484,7 @@ function cardPage(doc, data, pupil, index, total) {
   const theme = themeOf(data);
   const terms = learnerTerms(data.class_label);
   const sections = data.sections || {};
-  const on = (key) => sections[key] !== false;
+  const on = (key) => key === 'showSummary' || sections[key] !== false;
   let y = cardHeader(doc, data, theme);
 
   // BIO — only when the school keeps it on.
@@ -539,11 +539,11 @@ function cardPage(doc, data, pupil, index, total) {
     const stats = data.stats || {};
     const cells = [
       [`Name of ${terms.singular}`, str(pupil.name || '--')],
-      [`${terms.singular} Percentage`, pupil.percent == null ? '--' : `${number(pupil.percent, 2)}%`],
+      [`${terms.singular} Percentage`, pupil.percent == null && pupil.average == null ? '--' : `${number(pupil.percent ?? pupil.average, 2)}%`],
       ['Class average', stats.average == null ? '--' : `${number(stats.average, 2)}%`],
       ['Overall total', pupil.total == null ? '--' : number(pupil.total, 1)],
-      ['Class highest', stats.highest_average == null ? '--' : `${number(stats.highest_average, 2)}%`],
-      ['Class lowest', stats.lowest_average == null ? '--' : `${number(stats.lowest_average, 2)}%`],
+      ['Class highest percentage', stats.highest_average == null ? '--' : `${number(stats.highest_average, 2)}%`],
+      ['Class lowest percentage', stats.lowest_average == null ? '--' : `${number(stats.lowest_average, 2)}%`],
       [`No. of ${terms.plural}`, stats.class_size == null ? '—' : String(stats.class_size)],
       ['Overall performance', pupil.overall_grade || '--'],
     ];

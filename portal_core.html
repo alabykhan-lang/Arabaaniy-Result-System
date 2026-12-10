@@ -6637,6 +6637,7 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
   var cardPubSet=pubSet||null;
   var n=students.length;
   var sec=getSections();
+  sec.showSummary=true;
   // A sample shows the pupil's name and every subject of the class, so the
   // card reads like the real thing even before the school publishes anything.
   var sample=!!(opts&&opts.sample);
@@ -6771,8 +6772,8 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Overall total: <strong>'+(grand!==''?grand:'--')+'</strong></td>'
       +'</tr>'
       +'<tr>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class highest: <strong>'+(highestAvg!=='--'?highestAvg+'%':'--')+'</strong></td>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class lowest: <strong>'+(lowestAvg!=='--'?lowestAvg+'%':'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class highest percentage: <strong>'+(highestAvg!=='--'?highestAvg+'%':'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class lowest percentage: <strong>'+(lowestAvg!=='--'?lowestAvg+'%':'--')+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">No. of '+learnersLabel+': <strong>'+n+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Overall performance: <strong style="color:'+gc(avg)+'">'+overallPerf+'</strong></td>'
       +'</tr>'
