@@ -6457,14 +6457,19 @@ function renderCard(){
   var request=readOnlyOrAction('report_cards.generate',{
     class_key:dbClassKey(CLS,session),term:cardTerm,academic_session:session
   }).then(function(){return Promise.all([
-    dbGet('scores?student_id=eq.'+sid+'&term=eq.'+encodeURIComponent(cardTerm)),
+    dbGet('scores?class_key=eq.'+encodeURIComponent(dbClassKey(CLS,session))+'&term=eq.'+encodeURIComponent(cardTerm)),
     dbGet('traits?student_id=eq.'+sid+'&term=eq.'+encodeURIComponent(cardTerm)),
     dbGet('fees?student_id=eq.'+sid+'&term=eq.'+encodeURIComponent(cardTerm)),
     dbGet('remarks?student_id=eq.'+sid+'&term=eq.'+encodeURIComponent(cardTerm)),
     dbGet('published_subjects?class_key=eq.'+encodeURIComponent(dbClassKey(CLS,session))+'&term=eq.'+encodeURIComponent(cardTerm))
   ]);}).then(function(res){
-    var scoreMap={};
-    (res[0]||[]).forEach(function(s){scoreMap[s.subject_index]={ca1:scoreCellValue(s.ca1),ca2:scoreCellValue(s.ca2),ca3:scoreCellValue(s.ca3),exam:scoreCellValue(s.exam)};});
+    var scoreMap={};var classScoreMap={};
+    (res[0]||[]).forEach(function(s){
+      if(!classScoreMap[s.student_id])classScoreMap[s.student_id]={};
+      var score={ca1:scoreCellValue(s.ca1),ca2:scoreCellValue(s.ca2),ca3:scoreCellValue(s.ca3),exam:scoreCellValue(s.exam)};
+      classScoreMap[s.student_id][s.subject_index]=score;
+      if(s.student_id===sid)scoreMap[s.subject_index]=score;
+    });
     var traitMap={affective:{},psychomotor:{}};
     (res[1]||[]).forEach(function(t){if(t.trait_type==='affective')traitMap.affective[t.trait_name]=t.rating;else traitMap.psychomotor[t.trait_name]=t.rating;});
     var feeData=(res[2]||[])[0]||{};
@@ -6472,7 +6477,7 @@ function renderCard(){
     var pubSet={};
     (res[4]||[]).forEach(function(r){pubSet[r.subject_index]=true;});
     hideLoad();
-    wrap.innerHTML=buildCard(sid,cardTerm,session,scoreMap,traitMap,feeData,remData,pubSet);
+    wrap.innerHTML=buildCard(sid,cardTerm,session,scoreMap,traitMap,feeData,remData,pubSet,{classScores:classScoreMap});
     return true;
   }).catch(function(e){
     hideLoad();
@@ -6536,7 +6541,7 @@ function printAll(opts){
         allFees[s.id]||{},
         allRemarks[s.id]||{},
         pubSet,
-        opts
+        Object.assign({},opts||{},{print:true,classScores:allScores})
       );
     }).join('');
     if(opts&&opts.download)return downloadReportCardsPdf();
@@ -6643,18 +6648,16 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
   var assessment=getAssessmentConfig();
 
   // Class averages use global scores (other students already loaded for this term)
+  var classScores=Object.assign({},opts&&opts.classScores?opts.classScores:DB_SCORES);
+  classScores[sid]=sc;
   var allAvgs=students.map(function(st){
-    if(st.id===sid){
-      // Use isolated scoreMap for this student
-      var subjs2=subjects();var grand2=0;var cnt2=0;
-      subjs2.forEach(function(_,i){
-        if(!cardPubSet||!cardPubSet[i])return;
-        var t2=computeTotal(sc[i]);
-        if(t2!==''){grand2+=t2;cnt2++;}
-      });
-      return cnt2?Math.round(grand2/cnt2*10)/10:'';
-    }
-    return studentSummary(st.id).avg;
+    var studentScores=classScores[st.id]||{};var total=0;var count=0;
+    subjs.forEach(function(_,i){
+      if(cardPubSet?!cardPubSet[i]:!isPublished(CLS,i))return;
+      var mark=computeTotal(studentScores[i]);
+      if(mark!==''){total+=mark;count++;}
+    });
+    return count?Math.round(total/count*10)/10:'';
   }).filter(function(x){return x!=='';});
   var classAvg=allAvgs.length?Math.round(allAvgs.reduce(function(a,x){return a+x;},0)/allAvgs.length*10)/10:'--';
   var lowestAvg=allAvgs.length?Math.min.apply(null,allAvgs):'--';
@@ -6671,7 +6674,7 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
   grand=cnt?grand:'';
 
   var subjStats=subjs.map(function(_,i){
-    var all=students.map(function(st){var ss=DB_SCORES[st.id]||{};return computeTotal(ss[i]);}).filter(function(x){return x!=='';});
+    var all=students.map(function(st){var ss=classScores[st.id]||{};return computeTotal(ss[i]);}).filter(function(x){return x!=='';});
     var hi=all.length?Math.max.apply(null,all):'--';
     var ca=all.length?Math.round(all.reduce(function(a,x){return a+x;},0)/all.length*10)/10:'--';
     var sorted=all.slice().sort(function(a,b){return b-a;});
@@ -6740,7 +6743,7 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
       +'<tr>'
       +(sec.showPhoto&&s.photo?'<td style="padding:7px 10px;width:88px;text-align:center;border-right:1px solid '+BORDER+'"><img alt="" src="'+s.photo+'" style="width:62px;height:72px;object-fit:cover;border-radius:'+(isPremium?'4px':'50%')+';border:2px solid '+TEAL+';background:#fff"/></td>':'')
       +'<td style="padding:7px 12px;'+(sec.showPhoto&&s.photo?'':'padding-left:16px;')+P+'">'
-      +'<div style="font-size:10pt;font-weight:700;color:'+NAVY+'">NAME OF STUDENT: <span style="font-size:11pt;text-transform:uppercase">'+s.name+'</span></div>'
+      +'<div style="font-size:10pt;font-weight:700;color:'+NAVY+'">NAME OF STUDENT: <span style="font-size:11pt;text-transform:uppercase">'+escapeHtml(s.name||'--')+'</span></div>'
       +'<div style="margin-top:4px;display:flex;gap:20px;font-size:9pt">'
       +'<span><strong>GENDER:</strong> '+s.gender+'</span>'
       +'<span><strong>CLASS:</strong> '+dept+'</span>'
@@ -6750,6 +6753,10 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
       +'<td style="padding:7px 12px;text-align:right;border-left:1px solid '+BORDER+';'+P+'"><div style="font-size:7.5pt;font-weight:700;color:'+NAVY+'">REG. NO:</div><div style="font-size:9pt;font-weight:700">'+(s.admno||'--')+'</div><div style="font-size:7.5pt;font-weight:700;color:'+NAVY+';margin-top:3px">SESSION:</div><div style="font-size:9pt;font-weight:700">'+session+'</div><div style="display:inline-block;background:'+NAVY+';color:'+theme.accent2+';padding:3px 7px;margin-top:3px;border-radius:4px;font-size:7.5pt;font-weight:700">TERM: '+term+'</div></td>'
       +'</tr>'
       +'</table>';
+  }else{
+    // A report card must always identify its pupil, even when optional bio
+    // details are hidden in the school's card settings.
+    h+='<div style="padding:8px 14px;background:'+MINT+';border-bottom:2px solid '+NAVY+';font-size:10pt;font-weight:700;color:'+NAVY+';'+P+'">NAME OF STUDENT: <span style="font-size:11pt;text-transform:uppercase">'+escapeHtml(s.name||'--')+'</span></div>';
   }
 
   // SUMMARY
@@ -6757,13 +6764,13 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
     h+='<table style="width:100%;border-collapse:collapse;border-bottom:1px solid '+BORDER+';font-size:8pt;background:'+(isPremium?MINT:isCreative?'#fffdf5':WHITE)+';'+P+'">'
       +'<tr>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">No. of students: <strong>'+n+'</strong></td>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Student avg: <strong>'+(avg!==''?avg:'--')+'</strong></td>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class avg: <strong>'+classAvg+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Pupil percentage: <strong>'+(avg!==''?avg+'%':'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class average: <strong>'+(classAvg!=='--'?classAvg+'%':'--')+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Overall total: <strong>'+(grand!==''?grand:'--')+'</strong></td>'
       +'</tr>'
       +'<tr>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Lowest avg: <strong>'+lowestAvg+'</strong></td>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Highest avg: <strong>'+highestAvg+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class lowest: <strong>'+(lowestAvg!=='--'?lowestAvg+'%':'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class highest: <strong>'+(highestAvg!=='--'?highestAvg+'%':'--')+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Overall performance: <strong style="color:'+gc(avg)+'">'+overallPerf+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Term: <strong>'+term+'</strong></td>'
       +'</tr>'

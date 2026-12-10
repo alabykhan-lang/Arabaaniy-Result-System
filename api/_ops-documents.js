@@ -519,6 +519,13 @@ function cardPage(doc, data, pupil, index, total) {
     y += 78;
     cardRule(doc, theme, 0, CARD_W, y, 1.5);
     y += 1.5;
+  } else {
+    cardCell(doc, theme, 0, y, CARD_W, 24, theme.soft);
+    cardText(doc, 'NAME OF STUDENT', 10, y + 9, { size: 7.4, color: theme.text, width: CARD_W - 20 });
+    cardText(doc, str(pupil.name || '--').toUpperCase(), 10, y + 20, {
+      bold: true, size: 11.5, color: theme.primary, width: CARD_W - 20,
+    });
+    y += 24;
   }
 
   // SUMMARY — the pupil's line among the class, when the school keeps it on.
@@ -526,11 +533,11 @@ function cardPage(doc, data, pupil, index, total) {
     const stats = data.stats || {};
     const cells = [
       ['No. of students', stats.class_size == null ? '—' : String(stats.class_size)],
-      ['Student avg', pupil.average == null ? '--' : number(pupil.average, 2)],
-      ['Class avg', stats.average == null ? '--' : number(stats.average, 2)],
+      ['Pupil percentage', pupil.percent == null ? '--' : `${number(pupil.percent, 2)}%`],
+      ['Class average', stats.average == null ? '--' : `${number(stats.average, 2)}%`],
       ['Overall total', pupil.total == null ? '--' : number(pupil.total, 1)],
-      ['Lowest avg', stats.lowest_average == null ? '--' : number(stats.lowest_average, 2)],
-      ['Highest avg', stats.highest_average == null ? '--' : number(stats.highest_average, 2)],
+      ['Class lowest', stats.lowest_average == null ? '--' : `${number(stats.lowest_average, 2)}%`],
+      ['Class highest', stats.highest_average == null ? '--' : `${number(stats.highest_average, 2)}%`],
       ['Overall performance', pupil.overall_grade || '--'],
       ['Term', data.term || '--'],
     ];
@@ -788,6 +795,16 @@ async function renderCards(data) {
   };
 
   const pupils = Array.isArray(data.pupils) ? data.pupils : [];
+  // Older readiness payloads did not carry the class high/low averages. Derive
+  // them from the same pupil percentages used on each card.
+  const averages = pupils.map((pupil) => Number(pupil.percent ?? pupil.average))
+    .filter((value) => Number.isFinite(value));
+  data.stats = data.stats || {};
+  if (data.stats.average == null && averages.length) {
+    data.stats.average = averages.reduce((sum, value) => sum + value, 0) / averages.length;
+  }
+  if (data.stats.highest_average == null && averages.length) data.stats.highest_average = Math.max(...averages);
+  if (data.stats.lowest_average == null && averages.length) data.stats.lowest_average = Math.min(...averages);
   pupils.forEach((pupil, index) => cardPage(doc, data, pupil, index, pupils.length));
 
   const totalPages = pageCount();
