@@ -30,6 +30,11 @@ function str(value) {
   return String(value == null ? '' : value);
 }
 
+function learnerTerms(classLabel) {
+  const pupil = /^(?:k\.?\s*g|creche|nursery|primary|basic)/i.test(str(classLabel).trim());
+  return { singular: pupil ? 'Pupil' : 'Student', plural: pupil ? 'Pupils' : 'Students' };
+}
+
 function number(value, digits = 1) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '—';
@@ -477,6 +482,7 @@ const CARD_HEADS = [
 function cardPage(doc, data, pupil, index, total) {
   doc.addPage();
   const theme = themeOf(data);
+  const terms = learnerTerms(data.class_label);
   const sections = data.sections || {};
   const on = (key) => sections[key] !== false;
   let y = cardHeader(doc, data, theme);
@@ -490,7 +496,7 @@ function cardPage(doc, data, pupil, index, total) {
     const bioX = hasPhoto ? photoWidth : 12;
     const rightX = 420;
     const bioWidth = rightX - bioX - 8;
-    cardText(doc, 'NAME OF STUDENT', bioX, y + 14, { size: 7.4, color: theme.text, width: bioWidth });
+    cardText(doc, `NAME OF ${terms.singular.toUpperCase()}`, bioX, y + 14, { size: 7.4, color: theme.text, width: bioWidth });
     cardText(doc, str(pupil.name).toUpperCase(), bioX, y + 28, {
       bold: true, size: 11.5, color: theme.primary, width: bioWidth,
     });
@@ -521,7 +527,7 @@ function cardPage(doc, data, pupil, index, total) {
     y += 1.5;
   } else {
     cardCell(doc, theme, 0, y, CARD_W, 24, theme.soft);
-    cardText(doc, 'NAME OF STUDENT', 10, y + 9, { size: 7.4, color: theme.text, width: CARD_W - 20 });
+    cardText(doc, `NAME OF ${terms.singular.toUpperCase()}`, 10, y + 9, { size: 7.4, color: theme.text, width: CARD_W - 20 });
     cardText(doc, str(pupil.name || '--').toUpperCase(), 10, y + 20, {
       bold: true, size: 11.5, color: theme.primary, width: CARD_W - 20,
     });
@@ -532,14 +538,14 @@ function cardPage(doc, data, pupil, index, total) {
   if (on('showSummary')) {
     const stats = data.stats || {};
     const cells = [
-      ['No. of students', stats.class_size == null ? '—' : String(stats.class_size)],
-      ['Pupil percentage', pupil.percent == null ? '--' : `${number(pupil.percent, 2)}%`],
+      [`Name of ${terms.singular}`, str(pupil.name || '--')],
+      [`${terms.singular} Percentage`, pupil.percent == null ? '--' : `${number(pupil.percent, 2)}%`],
       ['Class average', stats.average == null ? '--' : `${number(stats.average, 2)}%`],
       ['Overall total', pupil.total == null ? '--' : number(pupil.total, 1)],
-      ['Class lowest', stats.lowest_average == null ? '--' : `${number(stats.lowest_average, 2)}%`],
       ['Class highest', stats.highest_average == null ? '--' : `${number(stats.highest_average, 2)}%`],
+      ['Class lowest', stats.lowest_average == null ? '--' : `${number(stats.lowest_average, 2)}%`],
+      [`No. of ${terms.plural}`, stats.class_size == null ? '—' : String(stats.class_size)],
       ['Overall performance', pupil.overall_grade || '--'],
-      ['Term', data.term || '--'],
     ];
     const cw = CARD_W / 4;
     for (let row = 0; row < 2; row += 1) {

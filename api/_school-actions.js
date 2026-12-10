@@ -2655,6 +2655,7 @@ async function buildDocumentData(ctx, config, active, args, options = {}) {
       grade_remarks: gradeRemarks,
       total: counted ? Number(total.toFixed(2)) : null,
       average: average == null ? null : Number(average.toFixed(2)),
+      percent: averagePercent == null ? null : Number(averagePercent.toFixed(2)),
       overall_grade: averagePercent != null ? gradeFor(config, averagePercent) : null,
       counted_subjects: counted,
       max_total: counted ? Number((subjectMax * counted).toFixed(2)) : null,
@@ -2681,10 +2682,10 @@ async function buildDocumentData(ctx, config, active, args, options = {}) {
   });
 
   const withAverage = pupils.filter((pupil) => pupil.average != null);
-  const classAverage = withAverage.length
-    ? withAverage.reduce((sum, pupil) => sum + pupil.average, 0) / withAverage.length
+  const averageValues = pupils.map((pupil) => pupil.percent).filter((value) => value != null);
+  const classAverage = averageValues.length
+    ? averageValues.reduce((sum, value) => sum + value, 0) / averageValues.length
     : null;
-  const averageValues = withAverage.map((pupil) => pupil.average);
   const totals = pupils.map((pupil) => pupil.total).filter((value) => value != null);
   const subjectStats = subjects.map((subject) => {
     const values = pupils.map((pupil) => pupil.marks[String(subject.index)]).filter((value) => value != null);

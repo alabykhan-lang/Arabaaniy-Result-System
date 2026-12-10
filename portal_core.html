@@ -6686,6 +6686,8 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
   var resumeDate=fees.resume_date?new Date(fees.resume_date).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):fees.resume?new Date(fees.resume).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):rdCfg?new Date(rdCfg).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'--';
   var feeCategory=FEE_CATS[CLS]||'primary';var feeMatrix=getBillMatrix();var configuredFees=getBillLines(feeCategory).filter(function(label){return isBillLineEnabled(feeCategory,label);});
   var dept=DEPTS[CLS]?DEPTS[CLS].label:CLS;
+  var learnerLabel=/^(?:k\.?\s*g|creche|nursery|primary|basic)/i.test(String(dept).trim())?'Pupil':'Student';
+  var learnersLabel=learnerLabel==='Pupil'?'Pupils':'Students';
   var overallPerf=avg!==''?getGrade(avg).r:'--';
   var att={opened:rem.days_opened||'',present:rem.days_present||'',absent:(rem.days_opened===''||rem.days_opened===null||rem.days_opened===undefined)?'':Math.max(0,Number(rem.days_opened||0)-Number(rem.days_present||0))};
 
@@ -6743,7 +6745,7 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
       +'<tr>'
       +(sec.showPhoto&&s.photo?'<td style="padding:7px 10px;width:88px;text-align:center;border-right:1px solid '+BORDER+'"><img alt="" src="'+s.photo+'" style="width:62px;height:72px;object-fit:cover;border-radius:'+(isPremium?'4px':'50%')+';border:2px solid '+TEAL+';background:#fff"/></td>':'')
       +'<td style="padding:7px 12px;'+(sec.showPhoto&&s.photo?'':'padding-left:16px;')+P+'">'
-      +'<div style="font-size:10pt;font-weight:700;color:'+NAVY+'">NAME OF STUDENT: <span style="font-size:11pt;text-transform:uppercase">'+escapeHtml(s.name||'--')+'</span></div>'
+      +'<div style="font-size:10pt;font-weight:700;color:'+NAVY+'">NAME OF '+learnerLabel.toUpperCase()+': <span style="font-size:11pt;text-transform:uppercase">'+escapeHtml(s.name||'--')+'</span></div>'
       +'<div style="margin-top:4px;display:flex;gap:20px;font-size:9pt">'
       +'<span><strong>GENDER:</strong> '+s.gender+'</span>'
       +'<span><strong>CLASS:</strong> '+dept+'</span>'
@@ -6756,23 +6758,23 @@ function buildCard(sid,term,session,scoreMap,traitMap,feeData,remData,pubSet,opt
   }else{
     // A report card must always identify its pupil, even when optional bio
     // details are hidden in the school's card settings.
-    h+='<div style="padding:8px 14px;background:'+MINT+';border-bottom:2px solid '+NAVY+';font-size:10pt;font-weight:700;color:'+NAVY+';'+P+'">NAME OF STUDENT: <span style="font-size:11pt;text-transform:uppercase">'+escapeHtml(s.name||'--')+'</span></div>';
+    h+='<div style="padding:8px 14px;background:'+MINT+';border-bottom:2px solid '+NAVY+';font-size:10pt;font-weight:700;color:'+NAVY+';'+P+'">NAME OF '+learnerLabel.toUpperCase()+': <span style="font-size:11pt;text-transform:uppercase">'+escapeHtml(s.name||'--')+'</span></div>';
   }
 
   // SUMMARY
   if(sec.showSummary){
     h+='<table style="width:100%;border-collapse:collapse;border-bottom:1px solid '+BORDER+';font-size:8pt;background:'+(isPremium?MINT:isCreative?'#fffdf5':WHITE)+';'+P+'">'
       +'<tr>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">No. of students: <strong>'+n+'</strong></td>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Pupil percentage: <strong>'+(avg!==''?avg+'%':'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Name of '+learnerLabel+': <strong>'+escapeHtml(s.name||'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">'+learnerLabel+' Percentage: <strong>'+(avg!==''?avg+'%':'--')+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class average: <strong>'+(classAvg!=='--'?classAvg+'%':'--')+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Overall total: <strong>'+(grand!==''?grand:'--')+'</strong></td>'
       +'</tr>'
       +'<tr>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class lowest: <strong>'+(lowestAvg!=='--'?lowestAvg+'%':'--')+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class highest: <strong>'+(highestAvg!=='--'?highestAvg+'%':'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Class lowest: <strong>'+(lowestAvg!=='--'?lowestAvg+'%':'--')+'</strong></td>'
+      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">No. of '+learnersLabel+': <strong>'+n+'</strong></td>'
       +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Overall performance: <strong style="color:'+gc(avg)+'">'+overallPerf+'</strong></td>'
-      +'<td style="padding:4px 8px;border:1px solid '+BORDER+'">Term: <strong>'+term+'</strong></td>'
       +'</tr>'
       +(SHOW_ATTENDANCE&&sec.showAttendance!==false?'<tr><td colspan="4" style="padding:4px 8px;border:1px solid '+BORDER+';background:'+MINT+'">Attendance: <strong>Days school opened:</strong> '+(att.opened===''?'--':att.opened)+' &nbsp; <strong>Present:</strong> '+(att.present===''?'--':att.present)+' &nbsp; <strong>Absent:</strong> '+(att.absent===''?'--':att.absent)+'</td></tr>':'')
       +'</table>';
